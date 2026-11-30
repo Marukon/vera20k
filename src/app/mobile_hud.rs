@@ -1,8 +1,8 @@
-//! The browser's touch HUD (experiment, `web::mobile_hud`): what the page's
+//! The touch HUD shared by the browser page and the Android activity: what the
 //! overlay shows, and its buttons applied through the input owners the
 //! sidebar, the command bar and the keys already use.
 //!
-//! While the page has it on (`set_touch_hud`) the match uses [`layout`]: the sidebar floats
+//! While an overlay is attached the match uses [`layout`]: the sidebar floats
 //! on the left with only its radar, there is no command bar, and the
 //! battlefield takes the whole screen. The overlay draws the money, power,
 //! superweapons, build lists, selection, teams and orders itself.
@@ -80,7 +80,7 @@ pub(crate) fn sidebar_percent(
 }
 
 pub(crate) fn active() -> bool {
-    crate::web::mobile_hud::active()
+    crate::touch_hud::active()
 }
 
 /// Whether a touch plays by the overlay's gestures: in a match, with the
@@ -231,18 +231,24 @@ pub(crate) fn tick(state: &mut AppState) {
     }
     let in_game = state.frontend.screen == GameScreen::InGame
         && state.match_state.sim_runtime.runtime().is_some();
-    while let Some(line) = crate::web::mobile_hud::take_command() {
-        if !in_game {
+    let replay = state.match_state.match_diagnostics.is_replay_playback();
+    while let Some(line) = crate::touch_hud::take_command() {
+        if !gestures(state) || !in_game {
             continue;
         }
         match serde_json::from_str::<Command>(&line) {
+            Ok(command) if replay && !matches!(
+                &command, Command::Menu | Command::Pan { .. } | Command::Base | Command::Event
+            ) => {}
             Ok(command) => apply(state, command),
             Err(error) => log::warn!("Touch HUD: bad command {line}: {error}"),
         }
     }
     if in_game {
         draw_pictures(state);
-        poll_long_press(state);
+        if gestures(state) {
+            poll_long_press(state);
+        }
         keep_modes(state);
     } else {
         hud(|hud| *hud = Hud::default());
@@ -250,6 +256,10 @@ pub(crate) fn tick(state: &mut AppState) {
     let now = crate::app::match_runtime::frame_pacer::wall_clock_ms() as f64;
     let due = PUBLISHED.with(|published| {
         let mut published = published.borrow_mut();
+        #[cfg(target_os = "android")]
+        if !in_game && published.in_game == Some(true) {
+            crate::touch_hud::clear_match_pictures();
+        }
         let due = published.in_game != Some(in_game) || now - published.at_ms >= PUBLISH_EVERY_MS;
         if due {
             *published = Published {
@@ -265,9 +275,9 @@ pub(crate) fn tick(state: &mut AppState) {
     let snapshot = if in_game {
         snapshot(state)
     } else {
-        json!({ "v": crate::web::mobile_hud::PROTOCOL, "inGame": false })
+        json!({ "v": crate::touch_hud::PROTOCOL, "inGame": false })
     };
-    crate::web::mobile_hud::publish(snapshot.to_string());
+    crate::touch_hud::publish(snapshot.to_string());
 }
 
 fn apply(state: &mut AppState, command: Command) {
@@ -663,7 +673,7 @@ pub(crate) fn aim_touch(
     state: &AppState,
     mut output: crate::app::input::touch::TouchOutput,
 ) -> crate::app::input::touch::TouchOutput {
-    if active() && state.match_state.input.targeting_mode.is_some() {
+    if gestures(state) && state.match_state.input.targeting_mode.is_some() {
         for event in &mut output.events {
             if matches!(event, Some(winit::event::WindowEvent::MouseInput { .. })) {
                 *event = None;
@@ -685,9 +695,9 @@ fn object_under_cursor(state: &AppState) -> Option<u64> {
     .map(|target| target.stable_id)
 }
 
-/// Draw the cameos the page asked for (`web::mobile_hud::touch_hud_picture`).
+/// Draw the cameos the overlay asked for.
 fn draw_pictures(state: &AppState) {
-    let wanted = crate::web::mobile_hud::take_wanted_pictures();
+    let wanted = crate::touch_hud::take_wanted_pictures();
     if wanted.is_empty() {
         return;
     }
@@ -707,7 +717,7 @@ fn draw_pictures(state: &AppState) {
                 palette,
             )
         });
-        crate::web::mobile_hud::keep_picture(id, picture);
+        crate::touch_hud::keep_picture(id, picture);
     }
 }
 
@@ -847,9 +857,10 @@ fn snapshot(state: &mut AppState) -> Value {
         OrderLock::ForceFire => "forceFire",
     });
     let mut out = json!({
-        "v": crate::web::mobile_hud::PROTOCOL,
+        "v": crate::touch_hud::PROTOCOL,
         "inGame": true,
         "menu": presentation.in_game_menu.is_open(),
+        "replay": match_state.match_diagnostics.is_replay_playback(),
         "aim": aim,
         "orderLock": lock,
         "attackMove": input.queued_order_mode == crate::app::types::OrderMode::AttackMove,

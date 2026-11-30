@@ -67,6 +67,10 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
+      - name: Test the Android HUD camera stick
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/android-pr-5349-5428'
+        run: ./android/gradlew -p android :app:testDebugUnitTest --tests org.vera20k.HudCameraTest
+
       - name: Test the Android launcher before building the native library
         if: inputs.release
         env:
@@ -78,6 +82,14 @@ jobs:
         with:
           toolchain: stable
           targets: aarch64-linux-android
+
+      - name: Test the touch HUD transport and pinch scaling
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/android-pr-5349-5428'
+        run: |
+          rustc --edition=2024 --test src/touch_hud.rs -o "$RUNNER_TEMP/touch-hud-test"
+          "$RUNNER_TEMP/touch-hud-test"
+          rustc --edition=2024 --test src/app/input/touch/zoom.rs -o "$RUNNER_TEMP/touch-zoom-test"
+          "$RUNNER_TEMP/touch-zoom-test"
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
@@ -183,3 +195,18 @@ jobs:
           name: android-unsigned
           path: vera20k-android-arm64-unsigned.apk
           if-no-files-found: error
+
+  browser-hud:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/android-pr-5349-5428'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - name: Check the browser build against the shared HUD
+        run: cargo check --locked -p vera20k --lib --target wasm32-unknown-unknown --no-default-features --features wasm

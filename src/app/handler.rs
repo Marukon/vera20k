@@ -1841,7 +1841,10 @@ impl ApplicationHandler for App {
                 }
                 let in_game = state.frontend.screen == GameScreen::InGame;
                 let scale = state.platform.window.scale_factor();
-                #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+                #[cfg(any(
+                    target_os = "android",
+                    all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+                ))]
                 if matches!(touch.phase, winit::event::TouchPhase::Started) {
                     let hud = crate::app::mobile_hud::gestures(state);
                     state.match_state.input.touch_mapper.set_touch_hud(hud);
@@ -1894,17 +1897,43 @@ impl ApplicationHandler for App {
                 }
                 // The browser touch HUD aims a building or a superweapon
                 // with taps and fires from its own button.
-                #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+                #[cfg(any(
+                    target_os = "android",
+                    all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+                ))]
                 let output = crate::app::mobile_hud::aim_touch(state, output);
-                #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
-                let (held, tapped) = (output.held, output.tapped);
+                #[cfg(any(
+                    target_os = "android",
+                    all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+                ))]
+                let (held, tapped, pinch) = (output.held, output.tapped, output.pinch);
                 self.dispatching_touch = true;
                 for event in output.events.into_iter().flatten() {
                     self.window_event(event_loop, _id, event);
                 }
+                #[cfg(any(
+                    target_os = "android",
+                    all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+                ))]
+                if let Some(factor) = pinch
+                    && let Some(state) = self.state.as_mut()
+                    && crate::app::mobile_hud::gestures(state)
+                    && crate::app::input::camera::cursor_over_battlefield(
+                        &state.platform,
+                        &state.renderer,
+                        &state.frontend.screen,
+                        &state.match_state,
+                        &state.persistence,
+                    )
+                {
+                    crate::app::input::camera::pinch_zoom(&mut state.match_state.input, factor);
+                }
                 // The touch HUD's long press shows what is under the finger
                 // or draws the select box; its taps pair into double taps.
-                #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+                #[cfg(any(
+                    target_os = "android",
+                    all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+                ))]
                 if (held || tapped)
                     && let Some(state) = self.state.as_mut()
                 {
