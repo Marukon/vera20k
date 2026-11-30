@@ -1,14 +1,24 @@
 name: WebAssembly
 
-# An independent fourth build option, run by hand like the desktop workflows:
-# no pull request starts it. Before a change to a file holding a browser switch
-# (`feature = "wasm"` or `target_arch = "wasm32"`), run the wasm check in
-# docs/wasm.md#checks locally.
+# Browser packages are built by hand. The Android touch-HUD integration branch
+# also compiles the shared code for the browser without packaging it.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'codex/android-pr-5349-5428'
+    paths:
+      - '.github/workflows/wasm.yml'
+      - 'src/touch_hud.rs'
+      - 'src/web/mobile_hud.rs'
+      - 'src/app/mobile_hud.rs'
+      - 'src/app/handler.rs'
+      - 'src/app/input/touch.rs'
+      - 'src/app/input/touch/**'
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -47,3 +57,35 @@ jobs:
           name: ${{ matrix.mode == 'lan' && 'vera20k-wasm-lan' || matrix.mode == 'network' && 'vera20k-wasm-net' || 'vera20k-wasm' }}
           path: target/wasm-dist/
           if-no-files-found: error
+
+  hud-check:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - name: Check the browser build against the shared HUD
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          from tools.wasm.build import ROOT, build_store, owned_target, snapshot_layout
+
+          target = owned_target(ROOT, build_store(ROOT)[1])
+          env = {**os.environ, "VERA20K_SNAPSHOT_LAYOUT": snapshot_layout(target)}
+          subprocess.run([
+              "cargo", "check", "--locked", "-p", "vera20k", "--lib",
+              "--target", "wasm32-unknown-unknown", "--no-default-features", "--features", "wasm",
+          ], env=env, check=True)
+          PY
