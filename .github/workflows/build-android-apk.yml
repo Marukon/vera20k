@@ -2,6 +2,11 @@ name: Android ARM64 APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'codex/android-pr-5349-5428'
+    paths:
+      - '.github/workflows/build-android-apk.yml'
   pull_request:
     paths:
       - '.github/workflows/build-android-apk.yml'
