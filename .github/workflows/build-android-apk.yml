@@ -195,18 +195,3 @@ jobs:
           name: android-unsigned
           path: vera20k-android-arm64-unsigned.apk
           if-no-files-found: error
-
-  browser-hud:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/android-pr-5349-5428'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
-      - name: Check the browser build against the shared HUD
-        run: cargo check --locked -p vera20k --lib --target wasm32-unknown-unknown --no-default-features --features wasm
